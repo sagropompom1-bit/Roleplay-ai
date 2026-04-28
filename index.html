@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roleplay AI</title>
+<style>
+body{
+margin:0;
+font-family:Arial,sans-serif;
+background:#000;
+color:#fff;
+max-width:480px;
+margin:auto;
+padding:20px;
+}
+input,textarea,button{
+width:100%;
+padding:14px;
+margin-top:10px;
+border:none;
+border-radius:14px;
+font-size:16px;
+box-sizing:border-box;
+}
+input,textarea{background:#111;color:#fff;}
+button{background:#fff;color:#000;font-weight:bold;}
+.card{
+background:#111;
+padding:15px;
+border-radius:14px;
+margin-top:10px;
+}
+#chatBox{
+height:420px;
+overflow:auto;
+padding:10px;
+background:#111;
+border-radius:14px;
+margin:10px 0;
+}
+.msg{margin:8px 0;}
+.user{text-align:right;}
+.small{font-size:12px;color:#999;}
+</style>
+</head>
+<body>
+
+<div id="home">
+<h1>Roleplay AI</h1>
+
+<input id="apiKey" placeholder="วาง Gemini API Key">
+<button onclick="saveKey()">บันทึก API Key</button>
+
+<button onclick="showCreate()">+ สร้างตัวละคร</button>
+
+<div id="characters"></div>
+</div>
+
+<div id="create" style="display:none;">
+<button onclick="goHome()">← กลับ</button>
+<h2>สร้างตัวละคร</h2>
+
+<input id="name" placeholder="ชื่อ">
+<textarea id="personality" placeholder="นิสัย"></textarea>
+<textarea id="story" placeholder="เรื่องราว"></textarea>
+<textarea id="styleTalk" placeholder="วิธีพูด"></textarea>
+<textarea id="opening" placeholder="บทพูดเปิด"></textarea>
+
+<button onclick="saveCharacter()">บันทึก</button>
+</div>
+
+<div id="chat" style="display:none;">
+<button onclick="goHome()">← กลับ</button>
+<h2 id="chatName"></h2>
+<div id="memory" class="small"></div>
+<div id="chatBox"></div>
+
+<input id="message" placeholder="พิมพ์ข้อความ...">
+<button onclick="sendMessage()">ส่ง</button>
+</div>
+
+<script>
+let characters = JSON.parse(localStorage.getItem("rp_chars")||"[]");
+let apiKey = localStorage.getItem("rp_key")||"";
+let current = null;
+
+document.getElementById("apiKey").value = apiKey;
+
+function saveKey(){
+apiKey=document.getElementById("apiKey").value.trim();
+localStorage.setItem("rp_key",apiKey);
+alert("บันทึกแล้ว");
+}
+
+function saveData(){
+localStorage.setItem("rp_chars",JSON.stringify(characters));
+}
+
+function renderChars(){
+let html="";
+characters.forEach((c,i)=>{
+html+=`
+<div class="card">
+<b>${c.name}</b><br>
+<span class="small">${c.personality}</span><br><br>
+<button onclick="openChat(${i})">แชท</button>
+</div>`;
+});
+document.getElementById("characters").innerHTML=html;
+}
+renderChars();
+
+function showCreate(){
+home.style.display="none";
+create.style.display="block";
+chat.style.display="none";
+}
+
+function goHome(){
+home.style.display="block";
+create.style.display="none";
+chat.style.display="none";
+renderChars();
+}
+
+function saveCharacter(){
+const c={
+name:name.value,
+personality:personality.value,
+story:story.value,
+style:styleTalk.value,
+opening:opening.value,
+memory:"เริ่มต้นความสัมพันธ์",
+messages:[{role:"ai",text:opening.value||("สวัสดี ฉันคือ "+name.value)}]
+};
+characters.unshift(c);
+saveData();
+goHome();
+}
+
+function openChat(i){
+current=i;
+const c=characters[i];
+home.style.display="none";
+chat.style.display="block";
+create.style.display="none";
+
+chatName.innerText=c.name;
+memory.innerText=c.memory;
+renderChat();
+}
+
+function renderChat(){
+let box="";
+characters[current].messages.forEach(m=>{
+box+=`<div class="msg ${m.role}">
+${m.role=="user"?"คุณ":"AI"}: ${m.text}
+</div>`;
+});
+chatBox.innerHTML=box;
+chatBox.scrollTop=chatBox.scrollHeight;
+}
+
+async function sendMessage(){
+let msg=message.value.trim();
+if(!msg)return;
+let c=characters[current];
+
+c.messages.push({role:"user",text:msg});
+c.messages.push({role:"ai",text:"กำลังพิมพ์..."});
+renderChat();
+message.value="";
+
+const prompt=`
+คุณคือ ${c.name}
+นิสัย:${c.personality}
+เรื่องราว:${c.story}
+วิธีพูด:${c.style}
+ความจำ:${c.memory}
+ตอบเป็นตัวละครนี้เสมอ
+
+ผู้ใช้:${msg}
+`;
+
+try{
+const res=await fetch(
+"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key="+apiKey,
+{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({
+contents:[{parts:[{text:prompt}]}]
+})
+}
+);
+
+const data=await res.json();
+
+let reply="ตอบไม่ได้";
+
+if(data.candidates){
+reply=data.candidates[0].content.parts[0].text;
+}
+if(data.error){
+reply=data.error.message;
+}
+
+c.messages[c.messages.length-1].text=reply;
+c.memory="ล่าสุดผู้ใช้พูดว่า "+msg;
+saveData();
+renderChat();
+
+}catch(e){
+c.messages[c.messages.length-1].text="เชื่อมไม่สำเร็จ";
+renderChat();
+}
+}
+</script>
+
+</body>
+</html>
